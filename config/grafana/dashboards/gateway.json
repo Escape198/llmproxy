@@ -1,0 +1,150 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "graphTooltip": 1,
+  "schemaVersion": 39,
+  "tags": ["llmgateway"],
+  "title": "LLM Gateway",
+  "uid": "llmgateway-main",
+  "time": { "from": "now-15m", "to": "now" },
+  "refresh": "5s",
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "RPS",
+      "id": 1,
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_requests_total[1m]))", "legendFormat": "rps", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps" } }
+    },
+    {
+      "type": "stat",
+      "title": "Error rate",
+      "id": 2,
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_request_errors_total[1m])) / clamp_min(sum(rate(llmgw_requests_total[1m])), 0.001)", "legendFormat": "err", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 } }
+    },
+    {
+      "type": "stat",
+      "title": "Cache hit rate",
+      "id": 3,
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_cache_lookups_total{outcome=\"hit\"}[1m])) / clamp_min(sum(rate(llmgw_cache_lookups_total[1m])), 0.001)", "legendFormat": "hit", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "decimals": 2 } }
+    },
+    {
+      "type": "stat",
+      "title": "Spend $ / min",
+      "id": 4,
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_cost_usd_total[1m])) * 60", "legendFormat": "$ / min", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } }
+    },
+    {
+      "type": "stat",
+      "title": "Fallback rate",
+      "id": 5,
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 0 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_fallback_total[1m]))", "legendFormat": "fallbacks/s", "refId": "A" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Open breakers",
+      "id": 6,
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 0 },
+      "targets": [
+        { "expr": "count(llmgw_circuit_breaker_state == 2)", "legendFormat": "open", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request latency p50 / p95 / p99 (seconds)",
+      "id": 7,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "histogram_quantile(0.5, sum(rate(llmgw_request_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(llmgw_request_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum(rate(llmgw_request_latency_seconds_bucket[1m])) by (le))", "legendFormat": "p99", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Per-provider p95 latency (seconds)",
+      "id": 8,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum(rate(llmgw_provider_latency_seconds_bucket[1m])) by (le, provider, model))", "legendFormat": "{{provider}}/{{model}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Provider requests by outcome",
+      "id": 9,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_provider_requests_total[1m])) by (provider, outcome)", "legendFormat": "{{provider}}/{{outcome}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Circuit breaker state",
+      "id": 10,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "llmgw_circuit_breaker_state", "legendFormat": "{{provider}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "min": 0, "max": 2 } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Cache lookups by outcome",
+      "id": 11,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_cache_lookups_total[1m])) by (kind, outcome)", "legendFormat": "{{kind}}/{{outcome}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Fallback edges fired / s",
+      "id": 12,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_fallback_total[1m])) by (from_provider, to_provider)", "legendFormat": "{{from_provider}} -> {{to_provider}}", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Spend $ / s by model",
+      "id": 13,
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 28 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_cost_usd_total[1m])) by (provider, model)", "legendFormat": "{{provider}}/{{model}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "currencyUSD" } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Rate-limit rejections / s",
+      "id": 14,
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 28 },
+      "targets": [
+        { "expr": "sum(rate(llmgw_rate_limited_total[1m])) by (scope)", "legendFormat": "{{scope}}", "refId": "A" }
+      ]
+    }
+  ]
+}

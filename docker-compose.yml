@@ -1,0 +1,68 @@
+services:
+  gateway:
+    build: .
+    image: llmgateway:dev
+    container_name: llmgateway
+    depends_on:
+      redis:
+        condition: service_healthy
+    environment:
+      LLMGW_REDIS_URL: redis://redis:6379/0
+      LLMGW_CONFIG: /app/config/gateway.yaml
+      LLMGW_LOG_LEVEL: INFO
+      LLMGW_API_KEYS: "demo-key-1,demo-key-2"
+      OTEL_SERVICE_NAME: llmgateway
+      OTEL_TRACES_EXPORTER: none
+    volumes:
+      - ./config:/app/config:ro
+    ports:
+      - "8080:8080"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: llmgateway-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+    volumes:
+      - redis-data:/data
+    ports:
+      - "6379:6379"
+
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    container_name: llmgateway-prometheus
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+    depends_on:
+      - gateway
+
+  grafana:
+    image: grafana/grafana:11.1.0
+    container_name: llmgateway-grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: dark
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
+volumes:
+  redis-data:
+  prometheus-data:
+  grafana-data:

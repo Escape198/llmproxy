@@ -1,0 +1,187 @@
+# gateway.yaml — declarative policy.
+#
+# Secrets and connection strings come from environment variables (LLMGW_*).
+# Everything operator-tunable about the fleet and routing lives here.
+
+providers:
+  - name: mock-fast
+    kind: mock
+    base_latency_ms: 90
+    latency_jitter_ms: 35
+    p99_spike_ms: 1200
+    p99_spike_probability: 0.005
+    error_rate: 0.005
+    rate_limit_rpm: 1200
+    models:
+      - name: fast-mini
+        prompt_usd_per_1k: 0.0005
+        completion_usd_per_1k: 0.0015
+        context_window: 16384
+        quality_score: 0.55
+        weight: 3.0
+        tags: ["chat", "summary"]
+
+  - name: mock-balanced
+    kind: mock
+    base_latency_ms: 280
+    latency_jitter_ms: 90
+    p99_spike_ms: 2500
+    p99_spike_probability: 0.01
+    error_rate: 0.01
+    rate_limit_rpm: 600
+    models:
+      - name: balanced-pro
+        prompt_usd_per_1k: 0.003
+        completion_usd_per_1k: 0.009
+        context_window: 32768
+        quality_score: 0.78
+        weight: 2.0
+        tags: ["chat", "code", "summary"]
+
+  - name: mock-quality
+    kind: mock
+    base_latency_ms: 900
+    latency_jitter_ms: 250
+    p99_spike_ms: 3500
+    p99_spike_probability: 0.02
+    error_rate: 0.015
+    rate_limit_rpm: 300
+    models:
+      - name: heavy-reason
+        prompt_usd_per_1k: 0.015
+        completion_usd_per_1k: 0.075
+        context_window: 200000
+        quality_score: 0.95
+        weight: 1.0
+        tags: ["reasoning", "code"]
+
+  # --- Opt-in real providers (require LLMGW_OPENAI_KEY / LLMGW_ANTHROPIC_KEY) ---
+  - name: openai
+    kind: openai
+    enabled: false
+    api_key_env: LLMGW_OPENAI_KEY
+    models:
+      - name: gpt-4o-mini
+        prompt_usd_per_1k: 0.00015
+        completion_usd_per_1k: 0.0006
+        context_window: 128000
+        quality_score: 0.78
+        tags: ["chat", "code"]
+      - name: gpt-4o
+        prompt_usd_per_1k: 0.005
+        completion_usd_per_1k: 0.015
+        context_window: 128000
+        quality_score: 0.90
+        tags: ["reasoning", "code"]
+
+  - name: anthropic
+    kind: anthropic
+    enabled: false
+    api_key_env: LLMGW_ANTHROPIC_KEY
+    models:
+      - name: claude-3-5-sonnet-20240620
+        prompt_usd_per_1k: 0.003
+        completion_usd_per_1k: 0.015
+        context_window: 200000
+        quality_score: 0.92
+        tags: ["reasoning", "code"]
+
+routes:
+  - name: code
+    match: { task: code }
+    strategy: task_type
+    candidates:
+      - mock-balanced/balanced-pro
+      - mock-quality/heavy-reason
+    fallbacks:
+      - mock-fast/fast-mini
+    max_attempts: 4
+
+  - name: reasoning
+    match: { task: reasoning }
+    strategy: quality
+    candidates:
+      - mock-quality/heavy-reason
+      - mock-balanced/balanced-pro
+    fallbacks:
+      - mock-fast/fast-mini
+
+  - name: cheap-auto
+    match: { model: auto }
+    strategy: cost
+    candidates:
+      - mock-fast/fast-mini
+      - mock-balanced/balanced-pro
+    fallbacks:
+      - mock-quality/heavy-reason
+    shadow:
+      target: mock-quality/heavy-reason
+      sample_rate: 0.05
+
+  - name: gpt-family
+    match: { model: "gpt-*" }
+    strategy: cost
+    candidates:
+      - mock-fast/fast-mini
+      - mock-balanced/balanced-pro
+    fallbacks:
+      - mock-quality/heavy-reason
+
+  - name: claude-family
+    match: { model: "claude-*" }
+    strategy: quality
+    candidates:
+      - mock-quality/heavy-reason
+      - mock-balanced/balanced-pro
+    fallbacks:
+      - mock-fast/fast-mini
+
+  - name: balanced-rr
+    match: { tag: rr }
+    strategy: round_robin
+    candidates:
+      - mock-fast/fast-mini
+      - mock-balanced/balanced-pro
+      - mock-quality/heavy-reason
+
+  - name: weighted-default
+    match: {}
+    strategy: weighted
+    candidates:
+      - mock-fast/fast-mini
+      - mock-balanced/balanced-pro
+      - mock-quality/heavy-reason
+    fallbacks: []
+
+cache:
+  enabled: true
+  ttl_seconds: 1800
+  exact_enabled: true
+  semantic_enabled: true
+  semantic_threshold: 0.93
+  semantic_max_candidates: 64
+  embedder: hashing
+  embedding_dim: 384
+  max_cached_entries: 10000
+
+rate_limit:
+  enabled: true
+  default_rpm: 1200
+  default_burst: 120
+  per_key_rpm:
+    demo-key-1: 1200
+    demo-key-2: 60
+
+circuit:
+  breaker:
+    enabled: true
+    failure_threshold: 5
+    failure_window_s: 30
+    open_duration_s: 15
+    half_open_probes: 2
+
+observability:
+  log_level: INFO
+  log_prompts: false
+  log_completions: false
+  otel_service_name: llmgateway
